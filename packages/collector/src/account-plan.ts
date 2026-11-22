@@ -15,7 +15,7 @@ export interface PlanKeyword {
   format: NaverFormat;
   /** 발행일 YYYY-MM-DD */
   date: string;
-  /** 이 계정(id)에 고정 (유입 검색어 후보처럼 그 계정 블로그에서 나온 키워드). 분야와 상관없이 그 계정 몫에 넣는다 */
+  /** 이 계정(id)에 고정 (사용자가 계정을 정해 준 키워드). 분야와 상관없이 그 계정 몫에 넣는다 */
   pin?: string;
 }
 

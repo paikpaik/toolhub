@@ -58,7 +58,7 @@ describe("계정별 글감 나누기", () => {
     );
   });
 
-  it("고정한 키워드(유입 검색어 후보)는 분야와 상관없이 그 계정 몫에, 몫이 차면 남긴다", () => {
+  it("고정한 키워드는 분야와 상관없이 그 계정 몫에, 몫이 차면 남긴다", () => {
     const base = emptyPlan(accounts, "2026-11-17", 3);
     const { plan, leftover } = assignAccountKeywords(accounts, [{ ...kw("한경선", "스타·연예인"), pin: "acc-c" }, { ...kw("라우식", "문학·책"), pin: "acc-c" }], base);
     assert.deepEqual(

@@ -114,6 +114,44 @@ export function photoSlots(body: string): { thumbnail: string | null; slots: Ima
   return { thumbnail, slots };
 }
 
+/** 이미지 자리 개수: 대표 썸네일 자리 수와 본문 이미지 자리 수 (추천 방식과 상관없이 [이미지: …] 표시를 모두 센다) */
+export function countImageSlots(body: string): { thumbnails: number; body: number } {
+  let thumbnails = 0;
+  let count = 0;
+  for (const line of toPlainLines(body)) {
+    for (const m of line.matchAll(MARKER_PATTERN)) {
+      if (m[1] !== "이미지") continue;
+      if (THUMBNAIL.test(m[2]!.split("|")[0]!.trim())) thumbnails++;
+      else count++;
+    }
+  }
+  return { thumbnails, body: count };
+}
+
+/**
+ * 저장 결과에 붙일 이미지 개수 점검 (MCP save_draft·update_draft). 기준은 대표 썸네일 1개 + 본문 5개 (writing.md).
+ * 모델이 개수를 세지 않고 저장해 하루 초안이 모두 본문 4개로 저장된 적이 있어(2026-11-19) 저장할 때 코드가 센다. 맞으면 null
+ */
+export function imageCountFeedback(body: string | null): string | null {
+  if (body === null) return null;
+  const { thumbnails, body: count } = countImageSlots(body);
+  const problems = [
+    thumbnails !== 1 ? `대표 썸네일 자리 ${thumbnails}개 (기준 1개, 본문 첫 줄 [이미지: 대표 썸네일 | … | 추천: 썸네일 만들기])` : null,
+    count !== BODY_IMAGE_COUNT ? `본문 이미지 ${count}개 (기준 ${BODY_IMAGE_COUNT}개)` : null,
+  ].filter(Boolean);
+  if (!problems.length) return null;
+  return [
+    `이미지 자리 점검: ${problems.join(", ")}. 개수를 맞춰 update_draft로 다시 저장하세요.`,
+    count < BODY_IMAGE_COUNT
+      ? "- 모자라면 이미지 자리가 없는 소제목 아래에, 다른 자리와 겹치지 않는 사람이 있는 장면으로 더합니다."
+      : count > BODY_IMAGE_COUNT
+        ? "- 많으면 장면이 겹치거나 내용이 덜 중요한 소제목의 자리를 뺍니다."
+        : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 /** 소제목이 많으면 글 전체에 고르게 퍼지도록 n개를 고른다 */
 export function spreadPick<T>(items: T[], n: number): T[] {
   if (items.length <= n) return items;

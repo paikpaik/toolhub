@@ -162,6 +162,8 @@ toolhub 전체가 하나의 버전(`1.0.0` 형식)을 씁니다. 올릴 때는 �
 
 네이버 홈판형은 범위는 같고 목표만 1,800자입니다(`HOME_BODY_LENGTH`). 피드에서 들어온 사람은 결론이 늦으면 나가서, 2,000자를 맞추려고 소제목을 늘리지 않게 했습니다. 모자랄 때 안내도 "소제목을 늘리지 말고 판단의 근거·상황별 경우를 더하라"로 다릅니다.
 
+**이미지 개수 (`image-prompt.ts` `imageCountFeedback`)**: 규칙(`writing.md`)에 "대표 썸네일 1 + 본문 5"와 내보내기 전 확인이 있는데도, 2026-11-19 하루 15편이 모두 본문 이미지 4개로 저장됐습니다 (첫 초안의 배치가 굳어 반복, 저장 결과가 분량만 점검해 분량에만 맞춰 고침). 그래서 `save_draft`·`update_draft`는 분량 안내 뒤에 `countImageSlots`로 `[이미지: …]` 표시를 추천 방식과 상관없이 모두 세어, 대표 썸네일이 1개가 아니거나 본문이 `BODY_IMAGE_COUNT`(5)가 아니면 알립니다. 모든 유형(info·review·place·connect)이 같은 개수라 유형을 나누지 않습니다.
+
 **제목 (`title-check.ts`)**: 하루 15편 안팎을 쓰면 제목 끝맺음이 `정리`·`한눈에`·`확인할 것`으로 몰렸습니다(2026-11-13~15 초안 40개 대부분). `save_draft`·`update_draft`는 분량 안내 뒤에 `titleFeedback`을 붙입니다: 제목 후보 중 금지 끝맺음(`BANNED_TITLE_ENDINGS`, 문장부호 무시, 긴 것 먼저)이 있거나, 추천 제목의 마지막 낱말이 같은 플랫폼 최근 초안 20개(이 초안 제외, 최근 수정 순) 중 3개 이상과 같으면 알립니다. 두 번까지는 우연으로 봅니다. 금지 목록은 `writing.md` 출력 형식·`platforms/naver.md` "제목"과 같게 둡니다.
 
 쇼핑 커넥트 글은 플랫폼과 상관없이 `CONNECT_BODY_LENGTH`(목표 3,500자, 3,000~4,000)로 잽니다. 초안 파일에는 글 유형이 없어서 `isConnectBody`가 본문으로 알아봅니다: 대가성 문구(`CONNECT_DISCLOSURE`, 공백·쉼표·따옴표 차이 무시)나 `[링크: 쇼핑 커넥트]`·"쇼핑 커넥트 활동"이 있으면 쇼핑 커넥트 글입니다. 그런데 대가성 문구가 글자 그대로 없으면 `lengthFeedback`이 분량 안내 앞에 "대가성 문구가 없습니다"를 붙입니다. 쇼핑 커넥트를 소개하는 정보 글에 "쇼핑 커넥트 활동"이 들어가면 쇼핑 커넥트 글로 잘못 볼 수 있지만, 드문 경우라 받아들였습니다.
@@ -307,7 +309,7 @@ toolhub 전체가 하나의 버전(`1.0.0` 형식)을 씁니다. 올릴 때는 �
 
 **일정**: `list_tasks`, `add_task`(자연어 `text` 또는 필드 지정), `update_task`, `complete_task`, `delete_task`, `add_project`
 
-**블로그**: `review_search_inflow`(유입 검색어로 글감), `get_live_keywords`, `get_daily_keywords`, `analyze_keyword`, `analyze_keywords`(목록·캡처 묶음 분석), `discover_keywords`(주제로 키워드 찾기), `research_keyword`, `search_places`, `get_shopping_trend`, `get_writing_rules`, `get_writing_brief`, `assign_account_keywords`, `list_accounts`(등록된 계정), `save_draft`, `list_drafts`, `read_draft`, `update_draft`, `get_version`(버전·최신 여부)
+**블로그**: `get_live_keywords`, `get_daily_keywords`, `analyze_keyword`, `analyze_keywords`(목록·캡처 묶음 분석), `discover_keywords`(주제로 키워드 찾기), `research_keyword`, `search_places`, `get_shopping_trend`, `get_writing_rules`, `get_writing_brief`, `assign_account_keywords`, `list_accounts`(등록된 계정), `save_draft`, `list_drafts`, `read_draft`, `update_draft`, `get_version`(버전·최신 여부)
 
 **인스타**: `get_insta_rules`(task: reel·caption·carousel·story·comment·repurpose, 내 계정 정보 포함), `check_reel_script`(훅 후보·대본 점검), `check_caption` — `insta-tools.ts`. 게시·댓글·DM은 사람이 직접 합니다 (자동화는 약관 위반이라 만들지 않음).
 
@@ -343,12 +345,7 @@ stdio 전송은 stdout을 프로토콜에 쓰므로 서버 코드에서 `console
 
 ## 크롬 확장 (`extension/`)
 
-- **블로그 유입 검색어 복사** (2026-11-19, 1.2.1): 내 글로 실제 들어온 검색어를 계정별 새 글감 후보로 씁니다. 사용자 화면(블로그 통계 › 유입분석 › 검색 유입, 주간)은 검색어마다 유입 수가 아니라 비율(%)만 보여 줍니다.
-  - 확장: 우클릭 메뉴 `toolhub: 유입 검색어 복사`(`documentUrlPatterns`: `admin.blog.naver.com`, `blog.stat.naver.com`. 실제 통계 주소를 아직 확인하지 못해 넓게 잡음). background가 모든 프레임의 `innerText` 줄을 받아 `parseInflowPage`로 읽습니다. 화면 구조를 몰라 글자로 읽고, "검색어" 다음 줄(또는 같은 줄)이 `8.39%`인 줄을 검색어로 봅니다. 오른쪽 "상세 유입경로"(`네이버 통합검색_모바일` 등)는 `isInflowDetail`로 뺍니다. 블로그 아이디는 탭·프레임 주소의 `blogId=` 또는 `blog.naver.com/<아이디>`(`blogIdFromUrls`)로 찾아 웹 계정의 `blogId`와 맞춥니다. 기간이 다 끝난 주간(7일)이 아니면(`inflowPeriodProblem`: 일간·월간·이번 주) 복사하지 않고 안내만 띄웁니다. 누를 때마다 그 화면의 블로그 하나만 복사합니다(`formatInflow`). 예전처럼 여러 번 누른 것을 모아 두면 다른 주·일간이 몰래 섞여 헷갈려서 모으지 않고, 계정마다 따로 붙여넣습니다. 읽지 못하면 안내에 주소를 띄워 고칠 수 있게 합니다.
-  - 계정: `BlogAccount.blogId`(선택, 주소째 넣어도 아이디만·소문자, 겹치면 거절). 계정 화면에서 넣습니다.
-  - MCP `review_search_inflow(account, period, keywords)`: 맞춰 보기는 코드가 합니다(`matchInflow`: 이 계정·계정 없는 예전 초안의 키워드와 같거나 서로 품으면 다룬 것). 다룬 것은 한 줄로, 아직 글이 없는 것만 `analyzeKeywords`로 분석해 표로 돌려줘 토큰을 아낍니다. 받은 검색어는 `data/inflow.json`(`writeInflow`, 계정마다 마지막 것만)에 둡니다.
-  - 글감 계획: `get_writing_rules(task=planning)`이 `inflowPlanningNote`로 계정마다 아직 글이 없는 검색어를 비율 순 5개까지(14일 지난 기록은 뺌) 붙입니다. 후보가 없으면 아무것도 붙이지 않습니다. 초안 작성 규칙(writing)에는 넣지 않아 초안 1편의 컨텍스트는 그대로입니다. `assign_account_keywords`의 키워드에 `account`를 주면 `pin`으로 분야와 상관없이 그 계정 몫에 넣습니다(그 계정 블로그에서 나온 검색어라서).
-  - 웹 `/blog/inflow`(`inflow-list.tsx`): 저장이 잘 됐는지 확인하고 지우는 화면입니다. 계정이 늘어도 길어지지 않게 계정 탭(`?account=`, 초안 화면과 같은 `.status-filter`)으로 한 계정만 보이고, 검색어는 상태 탭(기본 글감 후보)으로 나눕니다. `inflowOverview`가 등록된 계정마다(기록이 없어도) + 지운 계정에 남은 기록을 돌려주고, 검색어마다 `covered`(글 있음)·`candidate`(글감 후보)·`open`(후보 밖)을 붙입니다. 후보는 `inflowPlanningNote`와 같은 `pickCandidates`로 골라 화면과 글감 계획이 어긋나지 않습니다. 지우기는 `DELETE /api/inflow?account=<id>[&keyword=<검색어>]`(`deleteInflow`: 계정 기록 전체 또는 검색어 하나)이고, 지운 뒤 `router.refresh()`로 상태를 다시 계산합니다.
+- **블로그 유입 검색어** (2026-11-19 1.2.1에 추가, 1.2.2 뒤 제거): 블로그 통계 › 유입분석 › 검색 유입의 검색어를 확장으로 복사해 계정별 새 글감 후보로 쓰려 했습니다. 실제로 지난주 상위 검색어 20개 중 11~17개가 이미 쓴 글로 들어온 것이고, 남은 후보도 이미 쓴 글의 변형이나 지난 이슈라 주에 1~2개만 쓸 만했습니다. 매주 계정마다 복사·붙여넣기와 검색량 분석을 하는 품에 비해 효과가 작고, 이슈 글감은 크리에이터 어드바이저 트렌드와 겹쳐 확장 메뉴·MCP `review_search_inflow`·웹 화면·계정의 블로그 아이디를 모두 뺐습니다. `assign_account_keywords`의 `account`(계정 고정)는 일반 기능이라 남겼습니다.
 - **크리에이터 어드바이저 트렌드 복사** (`advisor.js`, 2026-11-06): 복사한 글 맨 위 요청 문장은 "이 키워드들로 오늘 N개의 계정으로 네이버에 쓸 초안 N×5개를 작성해줘."입니다(`formatAdvisorTrends`·`trendRequestGoal`). 2026-11-17에는 "3개의 계정으로 15개"로 고정이었는데, 계정이 5개가 되자 15편을 5개로 나눠 계정당 3편이 됐습니다. 그래서 2026-11-18부터 background가 웹 `/api/accounts`(`fetchWebAccounts`, 3000 → 3100)로 계정 수를 읽어 넣습니다. 웹이 꺼져 있으면 "등록된 계정마다 5개씩"(편수를 말하지 않으면 `assign_account_keywords`가 계정 수 × 5로 정함), 계정이 없으면 "초안 15개"입니다. 검색 유입·메인 유입 트렌드가 카드 슬라이드라 캡처가 번거로워서, 우클릭 메뉴(`documentUrlPatterns`가 `creator-advisor.naver.com`)를 누르면 background가 `lib.js`·`advisor.js`를 그 탭에 주입해 카드별 키워드를 읽습니다. 버튼을 누를 때 한 번 읽는 방식이라 늘 붙어 있는 content script로 두지 않았습니다.
   - 로그인 화면이라 HTML 구조를 볼 수 없어(스크린샷만 확인) 클래스 이름 대신 **모양**으로 찾습니다: 글자 조각이 2~4개이고 끝이 변동 표시(`new`·숫자·`-`, `isTrendMarker`)인 요소 = 줄, 같은 부모 아래 3줄 이상 = 목록, 목록 앞의 가장 가까운 줄 밖 글자(위로 6단계까지) = 카드 제목. 이어진 목록의 제목이 같으면(카드 안이 5줄씩 나뉜 경우) 한 카드로 합칩니다. 80자 넘는 요소는 줄이 아니라 건너뛰어 화면 전체를 여러 번 훑지 않습니다.
   - 변동 방향(`trendChange`): ▲▼가 아이콘이라 글자에 없을 수 있어 숫자의 계산된 색으로 봅니다(빨강 상승·파랑 하락). 네이버식 숨은 낭독 글자(`상승`·`하락`·`신규`)와 앞의 순위 번호도 처리합니다.

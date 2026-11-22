@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { bodySections, buildImagePrompt, photoSlots, sentencesWithoutNumbers, spreadPick, stripNumbers } from "./image-prompt.ts";
+import { bodySections, buildImagePrompt, countImageSlots, imageCountFeedback, photoSlots, sentencesWithoutNumbers, spreadPick, stripNumbers } from "./image-prompt.ts";
 
 const naverBody = `11월인 지금, 홈택스 '연말정산 미리보기'에서 모의계산을 바로 돌려볼 수 있어요.
 
@@ -177,5 +177,34 @@ describe("buildImagePrompt", () => {
     assert.match(prompt, /플랫 일러스트/);
     assert.doesNotMatch(prompt, /스마트폰으로/);
     assert.match(prompt, /^5\. /m);
+  });
+});
+
+describe("이미지 개수 점검 (저장 결과)", () => {
+  const slot = (scene: string) => `[이미지: ${scene} | alt: a | 추천: AI 생성]`;
+  const draft = (n: number, thumbnail = true) =>
+    [thumbnail ? "[이미지: 대표 썸네일 | alt: t | 추천: 썸네일 만들기 | 문구: a / b]" : "", "도입", ...Array.from({ length: n }, (_, i) => `■ 소제목 ${i + 1}\n\n${slot(`장면 ${i + 1}`)}`)].join("\n\n");
+
+  it("대표 썸네일과 본문 이미지를 따로 센다 (추천 방식과 상관없이)", () => {
+    assert.deepEqual(countImageSlots(`${draft(4)}\n\n[이미지: 화면 | alt: b | 추천: 직접 캡처]`), { thumbnails: 1, body: 5 });
+  });
+
+  it("썸네일 1 + 본문 5면 null", () => {
+    assert.equal(imageCountFeedback(draft(5)), null);
+    assert.equal(imageCountFeedback(null), null);
+  });
+
+  it("본문 4개면 모자란 개수와 채우는 법 (2026-11-19 하루 15편이 모두 4개)", () => {
+    const message = imageCountFeedback(draft(4))!;
+    assert.match(message, /본문 이미지 4개 \(기준 5개\)/);
+    assert.match(message, /update_draft/);
+    assert.match(message, /이미지 자리가 없는 소제목/);
+  });
+
+  it("본문이 많거나 대표 썸네일이 없으면 알린다", () => {
+    assert.match(imageCountFeedback(draft(6))!, /본문 이미지 6개.*\n- 많으면/);
+    const noThumb = imageCountFeedback(draft(5, false))!;
+    assert.match(noThumb, /대표 썸네일 자리 0개/);
+    assert.doesNotMatch(noThumb, /본문 이미지/);
   });
 });

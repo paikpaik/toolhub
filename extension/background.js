@@ -9,9 +9,6 @@ importScripts("lib.js", "shelf-store.js");
 const MENU_ID = "toolhub-add-image";
 const ADVISOR_MENU_ID = "toolhub-advisor-trends";
 const ADVISOR_PAGES = ["https://creator-advisor.naver.com/*"];
-const INFLOW_MENU_ID = "toolhub-blog-inflow";
-/** 블로그 관리 › 내 블로그 통계 (통계가 다른 주소의 프레임에 그려질 수도 있어 통계 주소도 함께) */
-const INFLOW_PAGES = ["https://admin.blog.naver.com/*", "https://blog.stat.naver.com/*", "https://*.blog.stat.naver.com/*"];
 
 // 확장 아이콘을 누르면 사이드 패널(이미지 모음)을 연다. 패널 위치(왼쪽·오른쪽)는 크롬 설정 › 모양 › 사이드 패널에서 정한다
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -33,12 +30,6 @@ chrome.runtime.onInstalled.addListener(() => {
     title: "toolhub: 트렌드 키워드 복사",
     contexts: ["page", "selection", "link"],
     documentUrlPatterns: ADVISOR_PAGES,
-  });
-  chrome.contextMenus.create({
-    id: INFLOW_MENU_ID,
-    title: "toolhub: 유입 검색어 복사",
-    contexts: ["page", "selection", "link"],
-    documentUrlPatterns: INFLOW_PAGES,
   });
 });
 
@@ -226,42 +217,6 @@ async function copyAdvisorTrends(tabId) {
   }
 }
 
-/**
- * 블로그 통계 › 유입분석 › 검색 유입: 화면의 검색어·비율을 읽어(parseInflowPage) 그 블로그 것만 복사한다.
- * 누른 것을 따로 모아 두지 않는다 (계정마다 각각 붙여넣음). 화면을 읽기만 하고 아무것도 누르지 않는다
- */
-async function copyBlogInflow(tabId, tabUrl) {
-  const show = (text, copy) => showInPage(tabId, text, copy);
-  try {
-    const frames = await chrome.scripting.executeScript({
-      target: { tabId, allFrames: true },
-      func: () => ({ url: location.href, lines: document.body?.innerText.split("\n") ?? [] }),
-    });
-    const pages = frames.map((f) => f.result).filter(Boolean);
-    const parsed = pages.map((p) => ToolhubLib.parseInflowPage(p.lines));
-    const found = parsed.filter((p) => !p.error).sort((a, b) => b.keywords.length - a.keywords.length)[0];
-    if (!found) return show(`${parsed.find((p) => p.error)?.error ?? "검색어를 읽지 못했어요."}\n주소: ${tabUrl}`, null);
-    // 일간·월간이나 아직 안 끝난 주는 복사하지 않는다 (sv-SE 로캘은 YYYY-MM-DD)
-    const periodProblem = ToolhubLib.inflowPeriodProblem(found.period, new Date().toLocaleDateString("sv-SE"));
-    if (periodProblem) return show(periodProblem, null);
-    const blogId = ToolhubLib.blogIdFromUrls([tabUrl, ...pages.map((p) => p.url)]);
-    const accounts = (await ToolhubLib.fetchWebAccounts()) ?? [];
-    const name = accounts.find((a) => a.blogId && a.blogId === blogId)?.name;
-    await show(
-      [
-        `${name ?? blogId ?? "블로그"} · ${found.period ?? ""}: 검색어 ${found.keywords.length}개를 복사했어요. Claude 앱에 붙여넣으세요.`,
-        name ? "" : blogId ? `toolhub 계정 화면에 블로그 아이디 ${blogId}를 넣으면 계정 이름으로 붙어요.` : "블로그 아이디를 찾지 못했어요.",
-      ]
-        .filter(Boolean)
-        .join("\n"),
-      ToolhubLib.formatInflow({ blogId, ...found }, accounts),
-    );
-  } catch (e) {
-    show(`검색어를 읽지 못했어요: ${e?.message ?? e}`, null);
-  }
-}
-
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === ADVISOR_MENU_ID && tab?.id) copyAdvisorTrends(tab.id);
-  if (info.menuItemId === INFLOW_MENU_ID && tab?.id) copyBlogInflow(tab.id, tab.url ?? "");
 });
