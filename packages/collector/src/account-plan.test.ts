@@ -3,7 +3,18 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { accountQuotas, assignAccountKeywords, checkAgainstPlan, emptyPlan, formatPlan, planShortfalls, type PlanKeyword } from "./account-plan.ts";
+import {
+  accountQuotas,
+  assignAccountKeywords,
+  checkAgainstPlan,
+  emptyPlan,
+  formatPlan,
+  issueCap,
+  planShortfalls,
+  publishSchedule,
+  type PlanItem,
+  type PlanKeyword,
+} from "./account-plan.ts";
 import { readAccountPlan, writeAccountPlan } from "./account-plan-store.ts";
 import type { BlogAccount } from "./accounts.ts";
 
@@ -69,13 +80,72 @@ describe("계정별 글감 나누기", () => {
     assert.match(leftover[0]!.reason, /우드 몫이 다 참/);
   });
 
-  it("결과 글: 계정별 표·홈판형 수, 모자라면 discover_keywords 안내", () => {
+  it("결과 글: 계정별 표·홈판형·이슈 수, 모자라면 discover_keywords 안내", () => {
     const { plan, leftover } = assignAccountKeywords(accounts, [kw("축제", "국내여행", "home", "2026-11-19")], emptyPlan(accounts, "2026-11-17", 3));
     const text = formatPlan(accounts, plan, leftover);
-    assert.match(text, /## 우드 1\/1 \(홈판형 1\)/);
-    assert.match(text, /\| 축제 \| 국내여행 \| 홈판형 \| 2026-11-19 \|/);
+    assert.match(text, /## 우드 1\/1 \(홈판형 1, 이슈 0\/1\)/);
+    assert.match(text, /\| 발행일에 \| 축제 \| 국내여행 \| 상시 \| 홈판형 \| 2026-11-19 \|/);
     assert.match(text, /여리쓰: 1개 모자람 → 분야 공연·전시, 사회·정치/);
     assert.match(text, /discover_keywords/);
+  });
+
+  it("계정당 이슈는 몫의 40%까지, 넘치면 남긴다", () => {
+    assert.equal(issueCap(5), 2);
+    assert.equal(issueCap(3), 1);
+    assert.equal(issueCap(1), 1);
+    const one = [accounts[1]!];
+    const issue = (k: string, event: string): PlanKeyword => ({ ...kw(k, "비즈니스·경제"), life: "issue", event });
+    const { plan, leftover } = assignAccountKeywords(
+      one,
+      [issue("코스피 급락", "코스피"), issue("환율 급등", "환율"), issue("금값 폭등", "금값"), { ...kw("연말정산 간소화", "비즈니스·경제"), life: "season" }],
+      emptyPlan(one, "2026-11-17", 5),
+    );
+    assert.deepEqual(
+      plan.items.map((i) => i.keyword),
+      ["코스피 급락", "환율 급등", "연말정산 간소화"],
+    );
+    assert.match(leftover[0]!.reason, /이슈장인 이슈 몫\(2편\)이 다 참/);
+  });
+
+  it("같은 사건은 계정 전체에서 1편, 다시 불러도 막는다", () => {
+    const ev = (k: string, topic: string): PlanKeyword => ({ ...kw(k, topic), life: "issue", event: "하정우 결혼식" });
+    const first = assignAccountKeywords(accounts, [ev("하정우 결혼식 하객룩", "비즈니스·경제")], emptyPlan(accounts, "2026-11-17", 15));
+    const { plan, leftover } = assignAccountKeywords(accounts, [ev("하정우 결혼식 축가", "공연·전시"), { ...kw("결혼식 축의금", "사회·정치"), event: "하정우  결혼식" }], first.plan);
+    assert.deepEqual(
+      plan.items.map((i) => i.keyword),
+      ["하정우 결혼식 하객룩"],
+    );
+    assert.deepEqual(
+      leftover.map((l) => l.reason),
+      ["같은 사건(하정우 결혼식)이 이미 계획에 있음: 하정우 결혼식 하객룩", "같은 사건(하정우  결혼식)이 이미 계획에 있음: 하정우 결혼식 하객룩"],
+    );
+  });
+
+  it("올릴 시간: 이슈 → 홈판형 → 시즌 → 상시 순으로 9시부터, 뒤 날짜 홈판형은 시간 없음", () => {
+    const day = "2026-11-17";
+    const item = (keyword: string, extra: Partial<PlanItem>): PlanItem => ({ ...kw(keyword, "맛집"), account: "acc-c", ...extra });
+    const schedule = publishSchedule(
+      [
+        item("상시글", { life: "steady" }),
+        item("예전계획", {}),
+        item("시즌글", { life: "season" }),
+        item("이슈글", { life: "issue" }),
+        item("홈판글", { format: "home", life: "steady" }),
+        item("행사전", { format: "home", date: "2026-11-19" }),
+      ],
+      day,
+    );
+    assert.deepEqual(
+      schedule.map((s) => [s.item.keyword, s.slot]),
+      [
+        ["이슈글", "09:00"],
+        ["홈판글", "12:00"],
+        ["시즌글", "15:00"],
+        ["상시글", "18:00"],
+        ["예전계획", "21:00"],
+        ["행사전", null],
+      ],
+    );
   });
 });
 

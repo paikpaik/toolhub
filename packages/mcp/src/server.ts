@@ -90,6 +90,7 @@ import {
   checkAgainstPlan,
   emptyPlan,
   formatPlan,
+  KEYWORD_LIVES,
   readAccountPlan,
   writeAccountPlan,
   type Platform,
@@ -173,7 +174,7 @@ const server = new McpServer(
   {
     instructions: [
       "toolhub는 블로그 글감을 찾기 위한 한국어 키워드 도구다.",
-      "글감 고르기: 지금 뜨는 이슈로 검색과 홈판(네이버 메인)을 노린다. 반짝 이슈도 제외하지 않는다. get_daily_keywords(또는 get_live_keywords)로 키워드를 보고, get_writing_rules(task=planning)의 규칙으로 사용자가 말한 편수만큼(말하지 않으면 5개) 고른다. 후보는 analyze_keywords(여러 개)·research_keyword(하나)로 최근 7일(급상승)·포화도를 확인한다. 네이버 글감은 키워드마다 형식(홈판형·검색형)과 발행일을 정한다 (planning 규칙의 '형식과 발행일').",
+      "글감 고르기: 지금 뜨는 이슈와 오래 검색되는 시즌·상시 정보형을 섞는다 (네이버 계정당 이슈는 몫의 40%까지, 같은 사건은 하루 1편). 반짝 이슈도 그 몫 안에서는 제외하지 않는다. get_daily_keywords(또는 get_live_keywords)로 키워드를 보고, get_writing_rules(task=planning)의 규칙으로 사용자가 말한 편수만큼(말하지 않으면 5개) 고른다. 후보는 analyze_keywords(여러 개)·research_keyword(하나)로 최근 7일(급상승)·포화도를 확인한다. 네이버 글감은 키워드마다 형식(홈판형·검색형)과 발행일을 정한다 (planning 규칙의 '형식과 발행일').",
       "연관어로 돌리기: 글이 적은 블로그는 대표 키워드(블로그 문서 수 수만~수십만, 포화도 보통·높음)로는 상위 노출이 어렵다. 포화도가 보통·높음이면 그 키워드로 바로 쓰지 말고 find_pivot_keywords로 검색량은 적당하고 경쟁 글이 적은 연관어를 골라 그 연관어를 메인 키워드로 쓴다. 광고 경쟁도(낮음·중간·높음)는 검색광고 입찰 경쟁이라 블로그 경쟁 판단에 쓰지 않는다.",
       "주제로 글감 찾기: 사용자가 분야·주제(캠핑, 연말정산 등)로 쓸 글감을 찾으면 discover_keywords로 꾸준히 검색되는 정보형 키워드를 찾고, 추천 키워드 중 하나를 골라 research_keyword로 확인한다.",
       "키워드 목록·화면 캡처: 사용자가 네이버 크리에이터 어드바이저(검색 유입 트렌드·메인 유입 트렌드·주제별 트렌드) 같은 캡처나 키워드 목록을 주면, 보이는 키워드를 모두 뽑아 analyze_keywords 한 번으로 분석하고 (크롬 확장이 복사한 '[크리에이터 어드바이저 트렌드 …]' 글이면 카드별 키워드를 50개씩 나눠 넣는다. 뒤의 (new)·(▲3)은 변동 표시로, new·▲를 우선한다) get_writing_rules(task=planning)의 기준으로 추천한다. 최근 7일이 급상승·상승인 키워드를 우선하고, 포화도가 보통·높음인 키워드는 find_pivot_keywords로 연관어를 찾아 함께 제안한다.",
@@ -588,6 +589,12 @@ const planKeywordSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
     .describe("발행일 YYYY-MM-DD. 생략하면 오늘. 행사 전에 올릴 홈판형만 뒤 날짜"),
+  life: z.enum(KEYWORD_LIVES).describe("수명: issue=지금 뜬 이슈(며칠이면 사그라듦), season=시즌(시기가 맞을 때 검색), steady=상시(제도·방법·비교). 계정당 이슈는 몫의 40%까지"),
+  event: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("같은 사건 묶음 이름 (예: '하객룩'·'결혼식 입장'이면 둘 다 '하정우 결혼식'). 이슈는 꼭 넣는다. 같은 사건은 계정 전체에서 하루 1편만 들어간다"),
   account: z.string().optional().describe("이 계정(이름)에 고정. 사용자가 계정을 정해 준 키워드만. 보통은 생략"),
 });
 
@@ -596,7 +603,7 @@ server.registerTool(
   {
     title: "계정별 글감 나누기",
     description:
-      "등록된 네이버 블로그 계정에 글감을 나눈다. total을 계정 수로 나눈 몫만큼, 우선순위 순서(keywords 순서)대로 그 분야를 맡은 계정에 넣고, 몫이 찬 계정의 키워드는 남긴다. 결과는 오늘 계획으로 저장되어 save_draft가 계정·형식·발행일·편수를 대조한다. reset 없이 다시 부르면 오늘 계획에 이어 넣는다(모자란 계정 채우기). 계정이 등록돼 있을 때 네이버 글감을 고르면 반드시 이 도구로 나눈다.",
+      "등록된 네이버 블로그 계정에 글감을 나눈다. total을 계정 수로 나눈 몫만큼, 우선순위 순서(keywords 순서)대로 그 분야를 맡은 계정에 넣고, 몫이 찬 계정의 키워드는 남긴다. 계정당 이슈는 몫의 40%까지(5편이면 2편), 같은 사건(event)은 계정 전체에서 1편만 넣고, 계정마다 올릴 시간(9·12·15·18·21시, 이슈를 앞에)을 붙인다. 결과는 오늘 계획으로 저장되어 save_draft가 계정·형식·발행일·편수를 대조한다. reset 없이 다시 부르면 오늘 계획에 이어 넣는다(모자란 계정 채우기). 계정이 등록돼 있을 때 네이버 글감을 고르면 반드시 이 도구로 나눈다.",
     inputSchema: {
       keywords: z.array(planKeywordSchema).min(1).max(60).describe("우선순위 높은 순서. 편수보다 넉넉히(1.5배쯤)"),
       total: z.number().int().min(1).max(60).optional().describe("전체 편수 (예: 15). 오늘 계획이 있으면 생략 가능, 처음이면 생략 시 계정 수 × 5"),

@@ -3,10 +3,28 @@
  * 규칙 문장만 주면 Claude가 계정당 편수를 어기거나 계정을 빠뜨려서, 나누기와 개수 세기는 코드가 한다.
  * Claude는 키워드의 우선순위(넘기는 순서)와 분야·형식·발행일만 정한다.
  * 계획은 만든 날(KST) 기준이다. 행사 전에 올릴 홈판형은 파일 날짜(발행일)가 뒤라도 그날 계획의 몫으로 센다.
+ *
+ * 글감 배합 (2026-12-17): 12/09→12/15 애드포스트 노출 -65%, 클릭당 수익 220→87원. 12월 글감이 하객룩·드라마 논란 같은
+ * 반짝 이슈로 쏠리고 같은 사건을 하루 여러 편 써서, 코드가 막는다.
+ * - 계정당 이슈는 몫의 40%까지 (5편이면 2편). 나머지는 시즌·상시 정보형.
+ * - 같은 사건(event)은 계정 전체에서 하루 1편.
+ * - 올릴 시간: 크리에이터 어드바이저가 6시에 전날 데이터를 올려 아침에 계획하고 9·12·15·18·21시에 올린다.
+ *   이슈는 어제 뜬 키워드라 늦을수록 손해여서 앞 시간에, 시간과 상관없는 정보형은 뒤 시간에 둔다.
  */
 import type { BlogAccount } from "./accounts.ts";
 import type { NaverFormat } from "./platforms.ts";
 import { normalizeKeyword } from "./sources.ts";
+
+/** 글감 수명: issue=지금 뜬 이슈(며칠), season=시즌, steady=상시 */
+export const KEYWORD_LIVES = ["issue", "season", "steady"] as const;
+export type KeywordLife = (typeof KEYWORD_LIVES)[number];
+const lifeLabel = (l: KeywordLife | undefined) => (l === "issue" ? "이슈" : l === "season" ? "시즌" : "상시");
+
+/** 계정당 하루 올리는 시간 (계정 하나의 몫 순서대로) */
+export const PUBLISH_SLOTS = ["09:00", "12:00", "15:00", "18:00", "21:00"] as const;
+
+/** 이슈로 채울 수 있는 몫: 몫의 40% (반올림, 최소 1) */
+export const issueCap = (quota: number) => Math.max(1, Math.round(quota * 0.4));
 
 export interface PlanKeyword {
   keyword: string;
@@ -15,6 +33,10 @@ export interface PlanKeyword {
   format: NaverFormat;
   /** 발행일 YYYY-MM-DD */
   date: string;
+  /** 수명. 예전 계획에는 없다 (없으면 상시로 본다) */
+  life?: KeywordLife;
+  /** 같은 사건 묶음 이름 (예: "하정우 결혼식"). 같은 사건은 계정 전체에서 하루 1편 */
+  event?: string;
   /** 이 계정(id)에 고정 (사용자가 계정을 정해 준 키워드). 분야와 상관없이 그 계정 몫에 넣는다 */
   pin?: string;
 }
@@ -58,16 +80,24 @@ const takes = (account: BlogAccount, topic: string) => !account.topics.length ||
 
 /**
  * 우선순위 순서대로 들어온 키워드를 계정에 나눈다. plan이 있으면 거기에 이어 넣는다 (모자란 계정을 채울 때).
- * 한 키워드는 맡은 계정 중 아직 몫이 남고 지금까지 적게 받은 계정에 간다. 몫이 다 찼거나 맡은 계정이 없으면 남긴다
+ * 한 키워드는 맡은 계정 중 아직 몫이 남고 지금까지 적게 받은 계정에 간다. 몫이 다 찼거나 맡은 계정이 없으면 남긴다.
+ * 같은 사건이 이미 계획에 있거나, 이슈인데 맡은 계정의 이슈 몫(issueCap)이 다 찼어도 남긴다
  */
 export function assignAccountKeywords(accounts: BlogAccount[], keywords: PlanKeyword[], base: AccountPlan) {
   const items = [...base.items];
   const leftover: Leftover[] = [];
   const count = (id: string) => items.filter((i) => i.account === id).length;
+  const issues = (id: string) => items.filter((i) => i.account === id && i.life === "issue").length;
   for (const k of keywords) {
     const key = normalizeKeyword(k.keyword);
     if (items.some((i) => normalizeKeyword(i.keyword) === key)) {
       leftover.push({ ...k, reason: "이미 계획에 있음" });
+      continue;
+    }
+    const event = k.event ? normalizeKeyword(k.event) : "";
+    const same = event ? items.find((i) => i.event && normalizeKeyword(i.event) === event) : undefined;
+    if (same) {
+      leftover.push({ ...k, reason: `같은 사건(${k.event})이 이미 계획에 있음: ${same.keyword}` });
       continue;
     }
     const owners = k.pin ? accounts.filter((a) => a.id === k.pin) : accounts.filter((a) => takes(a, k.topic));
@@ -75,9 +105,14 @@ export function assignAccountKeywords(accounts: BlogAccount[], keywords: PlanKey
       leftover.push({ ...k, reason: "이 분야를 맡은 계정 없음" });
       continue;
     }
-    const open = owners.filter((a) => count(a.id) < (base.quotas[a.id] ?? 0));
-    if (!open.length) {
+    const room = owners.filter((a) => count(a.id) < (base.quotas[a.id] ?? 0));
+    if (!room.length) {
       leftover.push({ ...k, reason: `${owners.map((a) => a.name).join("·")} 몫이 다 참` });
+      continue;
+    }
+    const open = k.life === "issue" ? room.filter((a) => issues(a.id) < issueCap(base.quotas[a.id] ?? 0)) : room;
+    if (!open.length) {
+      leftover.push({ ...k, reason: `${room.map((a) => `${a.name} 이슈 몫(${issueCap(base.quotas[a.id] ?? 0)}편)`).join("·")}이 다 참 → 시즌·상시로 채우기` });
       continue;
     }
     const pick = open.reduce((best, a) => (count(a.id) < count(best.id) ? a : best));
@@ -104,6 +139,20 @@ export const emptyPlan = (accounts: BlogAccount[], day: string, total: number): 
   saved: [],
 });
 
+/**
+ * 한 계정의 글을 올릴 순서와 시간. 이슈 → 홈판형 → 시즌 → 상시 순으로 9시부터 채운다 (같은 순위는 우선순위 순서).
+ * 발행일이 계획한 날이 아닌 글(행사 전에 올릴 홈판형)은 그날 올리므로 시간을 정하지 않는다 (slot null)
+ */
+export function publishSchedule(items: PlanItem[], day: string) {
+  const rank = (i: PlanItem) => (i.life === "issue" ? 0 : i.format === "home" ? 1 : i.life === "season" ? 2 : 3);
+  const today = items.filter((i) => i.date === day).sort((a, b) => rank(a) - rank(b));
+  const later = items.filter((i) => i.date !== day);
+  return [
+    ...today.map((item, n) => ({ item, slot: PUBLISH_SLOTS[n] ?? PUBLISH_SLOTS[PUBLISH_SLOTS.length - 1]! })),
+    ...later.map((item) => ({ item, slot: null })),
+  ];
+}
+
 /** assign_account_keywords 결과 글 */
 export function formatPlan(accounts: BlogAccount[], plan: AccountPlan, leftover: Leftover[]) {
   const formatLabel = (f: NaverFormat) => (f === "home" ? "홈판형" : "검색형");
@@ -111,10 +160,15 @@ export function formatPlan(accounts: BlogAccount[], plan: AccountPlan, leftover:
   for (const a of accounts) {
     const mine = plan.items.filter((i) => i.account === a.id);
     const home = mine.filter((i) => i.format === "home").length;
-    lines.push(`## ${a.name} ${mine.length}/${plan.quotas[a.id] ?? 0}${home ? ` (홈판형 ${home})` : ""}`);
+    const issue = mine.filter((i) => i.life === "issue").length;
+    const quota = plan.quotas[a.id] ?? 0;
+    const notes = [home ? `홈판형 ${home}` : "", `이슈 ${issue}/${issueCap(quota)}`].filter(Boolean).join(", ");
+    lines.push(`## ${a.name} ${mine.length}/${quota} (${notes})`);
     if (mine.length) {
-      lines.push("| 키워드 | 분야 | 형식 | 발행일 |", "|---|---|---|---|");
-      for (const i of mine) lines.push(`| ${i.keyword} | ${i.topic} | ${formatLabel(i.format)} | ${i.date} |`);
+      lines.push("| 올릴 시간 | 키워드 | 분야 | 수명 | 형식 | 발행일 |", "|---|---|---|---|---|---|");
+      for (const { item: i, slot } of publishSchedule(mine, plan.day)) {
+        lines.push(`| ${slot ?? "발행일에"} | ${i.keyword} | ${i.topic} | ${lifeLabel(i.life)} | ${formatLabel(i.format)} | ${i.date} |`);
+      }
     }
     lines.push("");
   }
@@ -128,7 +182,7 @@ export function formatPlan(accounts: BlogAccount[], plan: AccountPlan, leftover:
           "다음 할 일: 모자란 계정을 채웁니다. 약한 트렌드로 채우지 말고 discover_keywords로 그 계정 분야의 상시·시즌 키워드를 찾아, 이 도구를 다시 부르세요 (reset 없이 부르면 이어 넣습니다).",
           ...short.map((s) => `- ${s.account.name}: ${s.missing}개 모자람 → 분야 ${s.account.topics.join(", ") || "아무 분야"}`),
         ].join("\n")
-      : "다음 할 일: 계정마다 몫이 찼습니다. 이 표를 사용자에게 계정별로 보여 주고, 표의 계정·분야·형식·발행일 그대로 초안을 씁니다 (save_draft에 account·topic·format·date).",
+      : "다음 할 일: 계정마다 몫이 찼습니다. 이 표를 사용자에게 계정별로 보여 주고, 표의 계정·분야·형식·발행일 그대로 초안을 씁니다 (save_draft에 account·topic·format·date). 이슈 글은 늦을수록 손해라 올릴 시간이 이른 것부터 씁니다.",
   );
   return lines.join("\n");
 }
