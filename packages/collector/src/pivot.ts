@@ -44,8 +44,14 @@ function coversToken(key: string, token: string) {
   return token.length >= 4 && key.includes(token.slice(0, 2)) && key.includes(token.slice(-2));
 }
 
+/** 연관어 검색량 범위. 시즌 달력은 시즌 전이라 지금 검색량이 낮아서 범위를 따로 준다 (season.ts) */
+export interface PivotRange {
+  minSearches?: number;
+  maxSearches?: number;
+}
+
 /** 대표 키워드의 단어를 모두 품고, 검색량이 적당한 연관 키워드. 검색량 순 (경쟁 글 수는 조회해 봐야 안다) */
-export function pivotCandidates(keyword: string, stats: KeywordStat[]) {
+export function pivotCandidates(keyword: string, stats: KeywordStat[], { minSearches = PIVOT_MIN_SEARCHES, maxSearches = PIVOT_MAX_SEARCHES }: PivotRange = {}) {
   const self = normalizeKeyword(toHintKeyword(keyword));
   const tokens = keyword.split(/\s+/).map((t) => normalizeKeyword(toHintKeyword(t))).filter(Boolean);
   const seen = new Set<string>();
@@ -57,8 +63,8 @@ export function pivotCandidates(keyword: string, stats: KeywordStat[]) {
       return (
         key !== self &&
         tokens.every((t) => coversToken(key, t)) &&
-        s.totalSearches >= PIVOT_MIN_SEARCHES &&
-        s.totalSearches <= PIVOT_MAX_SEARCHES &&
+        s.totalSearches >= minSearches &&
+        s.totalSearches <= maxSearches &&
         !NAVIGATIONAL_WORDS.some((w) => key.includes(w))
       );
     })
@@ -89,15 +95,15 @@ export const hasOpenPivot = (rows: PivotRow[]) => rows.some((r) => r.saturation?
 export async function findPivots(
   { searchAd, hub }: { searchAd: SearchAdConfig; hub: HubConfig | null },
   keyword: string,
-  { related = [] }: { related?: KeywordStat[] } = {},
+  { related = [], range = {} }: { related?: KeywordStat[]; range?: PivotRange } = {},
 ): Promise<PivotRow[]> {
   const more = await fetchTopicKeywords(searchAd, [keyword]).catch(() => fetchRelatedKeywords(searchAd, [keyword]).catch(() => []));
-  let candidates = pivotCandidates(keyword, [...related, ...more]);
+  let candidates = pivotCandidates(keyword, [...related, ...more], range);
   // "독감증상"처럼 붙여 쓴 키워드는 검색광고가 연관어를 거의 안 준다. 앞 두 글자("독감")로 넓게 받아 다시 거른다
   const head = toHintKeyword(keyword.split(/\s+/)[0] ?? "");
   if (candidates.length < 5 && head.length >= 4) {
     const wider = await fetchRelatedKeywords(searchAd, [head.slice(0, 2)]).catch(() => []);
-    candidates = pivotCandidates(keyword, [...related, ...more, ...wider]);
+    candidates = pivotCandidates(keyword, [...related, ...more, ...wider], range);
   }
   if (candidates.length === 0) return [];
   const [blogTotals, daily] = await Promise.all([

@@ -187,6 +187,11 @@ describe("저장할 때 계획과 대조", () => {
     assert.deepEqual(r.warnings, []);
     assert.match(r.text, /여리쓰 0\/1 · 이슈장인 0\/1 · 우드 1\/1/);
     assert.equal(r.plan.saved[0]?.keyword, "축제");
+    // 뒤 날짜 홈판형은 올릴 시간이 없다
+    assert.equal(r.item?.keyword, "축제");
+    assert.equal(r.slot, null);
+    const today = checkAgainstPlan(accounts, plan, { account: "acc-b", file: "g.md", keyword: "지원금", format: "search", date: "2026-11-17" });
+    assert.equal(today.slot, "09:00");
   });
 
   it("다른 계정 몫·형식·발행일이 다르거나 계획에 없거나 몫을 넘으면 경고", () => {

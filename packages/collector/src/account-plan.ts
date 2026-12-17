@@ -233,5 +233,7 @@ export function checkAgainstPlan(
   if (mine > quota) warnings.push(`${name(draft.account)}는 몫(${quota}편)보다 많이 저장했습니다 (${mine}편).`);
   const progress = accounts.map((a) => `${a.name} ${saved.filter((s) => s.account === a.id).length}/${plan.quotas[a.id] ?? 0}`).join(" · ");
   const text = [`계정 계획 현황 (${plan.day}): ${progress}`, ...warnings.map((w) => `- 확인: ${w}`)].join("\n");
-  return { plan: next, text, warnings };
+  // 글별 성과를 수명·올린 시간으로 묶도록 상태 기록에 남길 값 (계획 항목의 계정 기준 시간)
+  const slot = item ? (publishSchedule(plan.items.filter((i) => i.account === item.account), plan.day).find((s) => s.item === item)?.slot ?? null) : null;
+  return { plan: next, text, warnings, item, slot };
 }

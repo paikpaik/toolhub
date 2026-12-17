@@ -1,5 +1,10 @@
+import type { KeywordLife } from "./account-plan.ts";
 import { isAccountId, isBlogTopic } from "./accounts.ts";
 import { BACKGROUND_NAME } from "./thumbnail-style.ts";
+
+// 브라우저에서도 쓰는 파일이라 account-plan.ts(서버 모듈을 가져옴)의 값은 가져오지 않고 타입만 쓴다
+const isKeywordLife = (v: unknown): v is KeywordLife => v === "issue" || v === "season" || v === "steady";
+const isSlot = (v: unknown): v is string => typeof v === "string" && /^\d{2}:\d{2}$/.test(v);
 
 /**
  * 초안의 발행 상태와 지식iN 답변 기록 (브라우저에서도 쓰는 순수 로직. 파일 저장은 draft-status-store.ts)
@@ -33,6 +38,10 @@ export interface DraftStatusEntry {
   account?: string;
   /** 네이버 블로그 주제 분류 (계정 탭의 분야별 집계) */
   topic?: string;
+  /** 계정 계획의 수명 (글별 성과 묶기, 1.4.0부터 save_draft가 남김) */
+  life?: KeywordLife;
+  /** 계정 계획의 올릴 시간 HH:MM (글별 성과 묶기) */
+  slot?: string;
   /** 이 초안의 썸네일 설정 (없으면 대표 썸네일 표시의 문구·계정 배경 자동) */
   thumbnail?: DraftThumbnail;
 }
@@ -132,6 +141,10 @@ export interface DraftStatusPatch {
   account?: string;
   /** 분야 (네이버 블로그 주제). 빈 문자열이면 지운다 */
   topic?: string;
+  /** 수명. 빈 문자열이면 지운다 */
+  life?: KeywordLife | "";
+  /** 올릴 시간 HH:MM. 빈 문자열이면 지운다 */
+  slot?: string;
   /** 썸네일 문구·배경. 각 값이 빈 문자열이면 그 값을 지운다 (자동으로) */
   thumbnail?: DraftThumbnail;
 }
@@ -186,6 +199,16 @@ export function applyStatusPatch(entry: DraftStatusEntry | undefined, patch: Dra
     else if (!isBlogTopic(patch.topic)) return `알 수 없는 분야: ${patch.topic}`;
     else next.topic = patch.topic;
   }
+  if (patch.life !== undefined) {
+    if (!patch.life) delete next.life;
+    else if (!isKeywordLife(patch.life)) return `알 수 없는 수명: ${patch.life}`;
+    else next.life = patch.life;
+  }
+  if (patch.slot !== undefined) {
+    if (!patch.slot) delete next.slot;
+    else if (!isSlot(patch.slot)) return `알 수 없는 시간: ${patch.slot}`;
+    else next.slot = patch.slot;
+  }
   if (patch.thumbnail !== undefined) {
     const thumbnail = applyThumbnail(next.thumbnail, patch.thumbnail ?? {});
     if (typeof thumbnail === "string") return thumbnail;
@@ -236,6 +259,8 @@ export function sanitizeStatusEntry(raw: unknown): DraftStatusEntry | null {
   if (answers.length) entry.answers = answers;
   if (isAccountId(r.account)) entry.account = r.account;
   if (isBlogTopic(r.topic)) entry.topic = r.topic;
+  if (isKeywordLife(r.life)) entry.life = r.life;
+  if (isSlot(r.slot)) entry.slot = r.slot;
   const thumbnail = r.thumbnail && typeof r.thumbnail === "object" ? applyThumbnail(undefined, r.thumbnail as DraftThumbnail) : undefined;
   if (thumbnail && typeof thumbnail !== "string") entry.thumbnail = thumbnail;
   return entry;

@@ -91,6 +91,19 @@ import {
   emptyPlan,
   formatPlan,
   KEYWORD_LIVES,
+  seasonSeedsFor,
+  findSeasonKeywords,
+  readSeasonCache,
+  writeSeasonCache,
+  formatSeasonTable,
+  matchDraft,
+  upsertRecord,
+  readPostStats,
+  writePostStats,
+  collectPosts,
+  formatPerformance,
+  performancePlanningNote,
+  type DraftInfo,
   readAccountPlan,
   writeAccountPlan,
   type Platform,
@@ -176,6 +189,8 @@ const server = new McpServer(
       "toolhub는 블로그 글감을 찾기 위한 한국어 키워드 도구다.",
       "글감 고르기: 지금 뜨는 이슈와 오래 검색되는 시즌·상시 정보형을 섞는다 (네이버 계정당 이슈는 몫의 40%까지, 같은 사건은 하루 1편). 반짝 이슈도 그 몫 안에서는 제외하지 않는다. get_daily_keywords(또는 get_live_keywords)로 키워드를 보고, get_writing_rules(task=planning)의 규칙으로 사용자가 말한 편수만큼(말하지 않으면 5개) 고른다. 후보는 analyze_keywords(여러 개)·research_keyword(하나)로 최근 7일(급상승)·포화도를 확인한다. 네이버 글감은 키워드마다 형식(홈판형·검색형)과 발행일을 정한다 (planning 규칙의 '형식과 발행일').",
       "연관어로 돌리기: 글이 적은 블로그는 대표 키워드(블로그 문서 수 수만~수십만, 포화도 보통·높음)로는 상위 노출이 어렵다. 포화도가 보통·높음이면 그 키워드로 바로 쓰지 말고 find_pivot_keywords로 검색량은 적당하고 경쟁 글이 적은 연관어를 골라 그 연관어를 메인 키워드로 쓴다. 광고 경쟁도(낮음·중간·높음)는 검색광고 입찰 경쟁이라 블로그 경쟁 판단에 쓰지 않는다.",
+      "시즌 달력: 네이버 글감의 정보형 몫(이슈 40% 밖)은 get_season_keywords로 1~3달 뒤 시즌 키워드를 먼저 보고 life=season으로 채운다. 모자라면 계정 분야로 discover_keywords를 부른다.",
+      "글별 성과: 사용자가 크리에이터 어드바이저 조회수 순위(콘텐츠 › 조회수 순위) 캡처나 복사 글을 주면 계정마다 record_post_stats로 제목·조회수를 빠짐없이 넣는다 (계정을 모르면 list_accounts로 보여 주고 묻는다). 어떤 글이 잘 되는지 물으면 get_post_performance. 기록이 있으면 get_writing_rules(planning) 끝에 계정별 성과가 붙으니 그 계정에서 잘 되는 수명·분야를 앞 순위로 둔다.",
       "주제로 글감 찾기: 사용자가 분야·주제(캠핑, 연말정산 등)로 쓸 글감을 찾으면 discover_keywords로 꾸준히 검색되는 정보형 키워드를 찾고, 추천 키워드 중 하나를 골라 research_keyword로 확인한다.",
       "키워드 목록·화면 캡처: 사용자가 네이버 크리에이터 어드바이저(검색 유입 트렌드·메인 유입 트렌드·주제별 트렌드) 같은 캡처나 키워드 목록을 주면, 보이는 키워드를 모두 뽑아 analyze_keywords 한 번으로 분석하고 (크롬 확장이 복사한 '[크리에이터 어드바이저 트렌드 …]' 글이면 카드별 키워드를 50개씩 나눠 넣는다. 뒤의 (new)·(▲3)은 변동 표시로, new·▲를 우선한다) get_writing_rules(task=planning)의 기준으로 추천한다. 최근 7일이 급상승·상승인 키워드를 우선하고, 포화도가 보통·높음인 키워드는 find_pivot_keywords로 연관어를 찾아 함께 제안한다.",
       "초안 쓰기: 먼저 list_drafts(keyword)로 같은 키워드의 초안이 있는지 확인해 있으면 사용자에게 알린다. get_writing_rules(task=writing, platform, type)로 규칙을 읽고, get_writing_brief로 브리프를 받는다. 브리프에 '경쟁 판단'과 '추천 타깃 키워드'가 있으면 그중 하나(검색 의도가 글로 답하기 좋은 것)를 골라 사용자에게 알리고, 그 키워드로 get_writing_brief를 다시 받아 그 키워드를 메인 키워드로 쓴다 (save_draft의 keyword도 그 키워드). 그다음 규칙대로 웹 검색으로 사실을 확인하며 쓴다. 이때 list_drafts가 보여 준 최근 초안들의 제목·도입 문장과 같은 패턴을 피한다. 사용자가 원하면 save_draft로 저장하고 open_web(page=drafts)으로 보여준다. save_draft·update_draft 결과에 본문 글자 수·이미지 자리 개수·제목 점검이 나오며, 목표보다 짧거나 이미지 개수·제목 점검에 걸리면 안내대로 고쳐 update_draft로 다시 저장한다.",
@@ -324,7 +339,8 @@ server.registerTool(
       if (task === "writing") return text(await writingRules(platform, type));
       const accounts = await readAccounts(DATA_DIR);
       const note = accountsPlanningNote(accounts);
-      return text([await planningRules(), ...(note ? [note] : [])].join("\n\n---\n\n"));
+      const performance = accounts.length ? performancePlanningNote(accounts, await loadPostPerformance()) : null;
+      return text([await planningRules(), ...(note ? [note] : []), ...(performance ? [performance] : [])].join("\n\n---\n\n"));
     } catch (e) {
       return failure(e);
     }
@@ -637,6 +653,118 @@ server.registerTool(
   },
 );
 
+server.registerTool(
+  "get_season_keywords",
+  {
+    title: "시즌 달력",
+    description:
+      "1~3달 뒤에 해마다 검색이 몰리는 시즌 키워드를 찾는다. 다음 1~2달의 씨앗(연말정산·종합소득세·추석 등 해마다 돌아오는 일정)의 연관 키워드 중 24개월 추이가 실제로 '시즌'이고 정점이 1~3달 뒤인 것만 남긴다. 네이버 글감을 고를 때 계정 몫의 정보형 자리(이슈 40% 밖)를 채울 후보로 먼저 부른다. 같은 날 다시 부르면 저장한 결과를 돌려준다 (API를 쓰지 않음).",
+    inputSchema: {
+      seeds: z.array(z.string().min(1)).max(10).optional().describe("씨앗을 직접 정할 때만 (예: 계정 분야의 시즌 주제). 생략하면 다음 1~2달 기본 씨앗"),
+      refresh: z.boolean().default(false).describe("true면 오늘 저장한 결과를 무시하고 다시 찾는다"),
+    },
+    annotations: { readOnlyHint: false, openWorldHint: true },
+  },
+  async ({ seeds: input, refresh }) => {
+    const { searchAd, hub } = briefSources();
+    if (!searchAd) return failure("네이버 검색광고 키가 없습니다. apps/web/.env.local을 설정하세요.");
+    if (!hub) return failure(`${HUB_MISSING} 시즌 판단에 검색 추이가 필요합니다.`);
+    try {
+      const today = kstNow().date;
+      const seeds = input?.length ? input.map((s) => s.trim()).filter(Boolean) : seasonSeedsFor(today).seeds;
+      const cached = refresh ? null : await readSeasonCache(DATA_DIR, today, seeds);
+      const result = cached ?? (await findSeasonKeywords({ searchAd, hub }, seeds, today));
+      if (!cached) await writeSeasonCache(DATA_DIR, result);
+      const index = indexDraftsByKeyword(await listDrafts(DRAFTS_DIR));
+      return text(formatSeasonTable(result, (k) => (index.get(normalizeKeyword(k)) ?? []).map((d) => d.file)));
+    } catch (e) {
+      return failure(e);
+    }
+  },
+);
+
+/** 글별 조회수 기록을 글별로 합친 것 (초안 상태·파일 이름의 수명·분야·형식·시간과 함께) */
+async function loadPostPerformance() {
+  const records = await readPostStats(DATA_DIR);
+  if (!records.length) return [];
+  const statuses = await readDraftStatuses(DATA_DIR);
+  const drafts = new Map<string, DraftInfo>((await listDrafts(DRAFTS_DIR)).map((d) => [d.file, { date: d.date, format: d.format }]));
+  return collectPosts(records, statuses, drafts);
+}
+
+server.registerTool(
+  "record_post_stats",
+  {
+    title: "글별 조회수 기록",
+    description:
+      "네이버 블로그 계정 하나의 글별 조회수(크리에이터 어드바이저 › 콘텐츠 › 조회수 순위)를 기록하고, 제목을 그 계정 초안의 제목 후보와 맞춰 수명·분야·형식·올린 시간별 성과를 계산한다. 사용자가 조회수 순위 캡처나 복사 글을 주면 보이는 글의 제목·조회수를 빠짐없이 posts에 넣는다. 같은 계정·같은 기간을 다시 넣으면 바꾼다 (두 번 세지 않음). 계정이 여러 개면 계정마다 따로 부른다.",
+    inputSchema: {
+      account: z.string().min(1).describe("계정 이름 (list_accounts의 이름)"),
+      start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("조회 기간 시작 YYYY-MM-DD (화면에 보이는 기간)"),
+      end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("조회 기간 끝 YYYY-MM-DD"),
+      posts: z
+        .array(z.object({ title: z.string().min(1).describe("글 제목 그대로"), views: z.number().int().min(0).describe("그 기간 조회수") }))
+        .min(1)
+        .max(300)
+        .describe("화면에 보이는 글 전부"),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  async ({ account: accountInput, start, end, posts }) => {
+    try {
+      if (start > end) return failure(`기간이 거꾸로입니다: ${start} ~ ${end}`);
+      const accounts = await readAccounts(DATA_DIR);
+      const account = findAccount(accounts, accountInput);
+      if (!account) return failure(`알 수 없는 계정: ${accountInput}. 등록된 계정: ${accounts.map((a) => a.name).join(", ") || "없음"}`);
+      const statuses = await readDraftStatuses(DATA_DIR);
+      const mine = (await listDrafts(DRAFTS_DIR)).filter((d) => d.platform === "naver" && statuses[d.file]?.account === account.id);
+      const candidates = await Promise.all(
+        mine.map(async (d) => ({ file: d.file, titles: parseDraft((await readDraftFile(DRAFTS_DIR, d.file)) ?? "").titles.map((t) => t.text) })),
+      );
+      const entries = posts.map((p) => ({ title: p.title.trim(), views: p.views, draft: matchDraft(p.title, candidates) }));
+      const record = { account: account.id, start, end, recordedAt: new Date().toISOString(), posts: entries };
+      await writePostStats(DATA_DIR, upsertRecord(await readPostStats(DATA_DIR), record));
+      const missed = entries.filter((e) => !e.draft);
+      const summary = formatPerformance([account], await readPostStats(DATA_DIR), await loadPostPerformance());
+      return text(
+        [
+          `${account.name} ${start} ~ ${end}: 글 ${entries.length}편 기록, 초안과 연결 ${entries.length - missed.length}편.`,
+          ...(missed.length
+            ? [`연결 못 한 글 (toolhub 밖에서 쓴 글이거나 제목을 많이 고친 글): ${missed.slice(0, 10).map((e) => e.title).join(" / ")}${missed.length > 10 ? ` 외 ${missed.length - 10}편` : ""}`]
+            : []),
+          "",
+          summary,
+        ].join("\n"),
+      );
+    } catch (e) {
+      return failure(e);
+    }
+  },
+);
+
+server.registerTool(
+  "get_post_performance",
+  {
+    title: "글별 성과 보기",
+    description:
+      "record_post_stats로 쌓인 글별 조회수를 계정마다 수명(이슈·시즌·상시)·분야·형식·올린 시간별 글당 조회수와 상·하위 글로 보여 준다. 어떤 글감이 실제로 읽히는지, 계정의 주력 분야를 정할 때 쓴다.",
+    inputSchema: {
+      account: z.string().optional().describe("이 계정만 (이름). 생략하면 모든 계정"),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ account: accountInput }) => {
+    try {
+      const accounts = await readAccounts(DATA_DIR);
+      const account = accountInput ? findAccount(accounts, accountInput) : null;
+      if (accountInput && !account) return failure(`알 수 없는 계정: ${accountInput}. 등록된 계정: ${accounts.map((a) => a.name).join(", ") || "없음"}`);
+      return text(formatPerformance(account ? [account] : accounts, await readPostStats(DATA_DIR), await loadPostPerformance()));
+    } catch (e) {
+      return failure(e);
+    }
+  },
+);
+
 /** 같은 플랫폼 최근 초안들의 추천 제목 (제목 점검용, 이 초안 제외, 최근 수정 순) */
 async function recentTitles(platform: Platform | null, except: string) {
   const drafts = (await listDrafts(DRAFTS_DIR)).filter((d) => d.file !== except && d.platform === platform).slice(0, RECENT_TITLE_COUNT);
@@ -756,6 +884,7 @@ server.registerTool(
       } else if (plan && account) {
         const checked = checkAgainstPlan(accounts, plan, { account: account.id, file: name, keyword, planKeyword, format: format ?? "search", date: date ?? today });
         await writeAccountPlan(DATA_DIR, checked.plan);
+        if (checked.item?.life || checked.slot) await setDraftStatus(DATA_DIR, name, { life: checked.item?.life, slot: checked.slot ?? undefined });
         planNote = `${checked.text}\n`;
       } else if (platform === "naver" && account) {
         planNote = "오늘 계정 계획이 없습니다. 여러 편을 계정별로 쓰는 중이면 assign_account_keywords로 먼저 나누세요.\n";

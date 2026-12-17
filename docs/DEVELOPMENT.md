@@ -213,6 +213,27 @@ toolhub 전체가 하나의 버전(`1.0.0` 형식)을 씁니다. 올릴 때는 �
   - 확인 (2026-11-17): Chrome for Testing에서 가짜 글쓰기 화면(이미지 붙여넣기 흉내 추가)과 실제 3000번 웹의 렌더 화면으로 제목·본문·소제목·태그에 이어 PNG 썸네일이 대표 썸네일 자리에 들어가고 본문 이미지 자리는 남는 것을 확인했습니다. 배경 이미지를 얹은 그림은 실제 데이터를 바꾸지 않으려고 자동 확인하지 않았습니다.
 - 초안 목록은 `모든 계정 · 계정들 · 계정 없음` 탭(`matchesAccount`, `localStorage`의 `toolhub:draft-account`)으로 거르고, 줄을 펼치면 계정·분야를 바꿀 수 있습니다(`PUT /api/drafts/status`의 `account`·`topic`, 빈 문자열은 지움).
 
+### 시즌 달력 `data/season-keywords.json` (2026-12-17, 1.4.0)
+
+`season.ts`, MCP `get_season_keywords`. 1.3.0부터 계정 몫의 60% 이상을 시즌·상시 정보형으로 채우는데 크리에이터 어드바이저 트렌드에는 그런 키워드가 거의 없어서, 매일 채울 후보를 만듭니다.
+
+- 씨앗: `SEASON_SEEDS`(달마다 해마다 돌아오는 일정 4개씩), `seasonSeedsFor`가 다음 1~2달 것을 고릅니다. 설·추석처럼 날짜가 해마다 달라도 판단은 24개월 추이(`summarizeTrend`의 `시즌`, `isSeasonSoon` 정점 1~3달 뒤)가 하므로 씨앗은 넓게 둡니다. 설처럼 정점 달이 1월·2월로 바뀌는 키워드는 `시즌`으로 잡히지 않습니다.
+- `discover_keywords`를 그대로 쓰지 않은 이유: 검색광고 검색량은 최근 30일 값이라 1~2달 뒤가 정점인 키워드는 지금 낮아서 '월 300회 이상' 조건에 다 걸렸습니다(2026-12 실측: 자동차세연납 0, 입학준비 70). 또 연관어가 많은 씨앗(연말정산)이 분석 몫 50개를 거의 차지했습니다. 그래서 `seasonCandidates`는 최소 검색량 없이('<10'인 연관어만 빼고 씨앗 자체는 남김) 씨앗별로 번갈아 뽑습니다.
+- `projectPeakSearches`: 예상 정점 = 지금 검색량 × (가장 최근 정점 달 추이 ÷ 지난달 추이), 1~10배. 검색량 기간(11월 중순~12월 중순)과 추이 기준(11월)이 어긋나 이미 오르는 키워드는 부풀려지므로(30배일 때 연말정산 13만 → 411만) 10배로 막고 대략값으로만 씁니다. 포화도·추천(`기회` + 정점 300회 이상)은 이 값으로 봅니다.
+- 바로 쓸 연관어: 시즌 대표 키워드는 거의 문서가 2만 개를 넘어(1·2월 19개 모두 보통·높음) 추천이 0개였습니다. 시즌 키워드가 나온 씨앗 3개(`seedScales`, 정점 가까운 순)로 `findPivots`를 부르되 범위를 지금 30~3,000회로 낮추고(`PivotRange`), 씨앗 배율로 늘린 정점 기준 `기회`만 남깁니다. 붙여 쓴 시즌 키워드("연말정산하는법")는 검색광고가 연관어를 거의 안 줘서 씨앗으로 찾습니다. 검색광고 연관어 안에서는 시즌 롱테일도 대부분 포화라 많이 나오지 않습니다(연말정산 1개). 더 깊은 롱테일은 글쓰기 브리프의 지식iN·추천 타깃으로 좁힙니다.
+- 한 번에 15초 안팎(검색광고 + API HUB 약 100번)이라 같은 날·같은 씨앗 결과를 파일에 두고 다시 쓰며, `refresh`로 새로 찾습니다. 초안 여부는 읽을 때마다 새로 봅니다.
+
+### 글별 성과 `data/post-stats.json` (2026-12-17, 1.4.0)
+
+`post-stats.ts`, MCP `record_post_stats`·`get_post_performance`. 수익 하락을 진단할 때 글별 성과가 없어 7일 합계로만 추측했기 때문에 넣었습니다. 예전 '유입 검색어'(매주 계정마다 복사 + 검색량 분석)는 품에 비해 효과가 작아 뺐는데, 이번 것은 주 1회 계정당 캡처 한 장이고 분석 API를 쓰지 않습니다.
+
+- 사용자가 크리에이터 어드바이저 › 콘텐츠 › 조회수 순위 캡처·복사 글을 주면 Claude가 제목·조회수를 뽑아 넣습니다. 확장으로 읽지 않은 것은 그 화면의 구조를 확인하지 못해서입니다.
+- `{ records: [{ account, start, end, recordedAt, posts: [{ title, views, draft }] }] }`. 같은 계정·같은 기간은 바꿉니다(`upsertRecord`).
+- `matchDraft`: 발행 제목을 그 계정 네이버 초안의 제목 후보(`parseDraft`)와 맞춥니다. 문장부호·공백을 걷고 같거나 한쪽이 품으면(8자 이상) 1, 아니면 두 글자 묶음 자카드(`textSimilarity`) 0.45 이상. 발행할 때 제목을 조금 고쳐도 맞도록 제목 점검(0.5)보다 낮췄습니다.
+- `collectPosts`: 여러 기간을 글별로 합칩니다(초안과 맞춘 글은 초안, 못 맞춘 글은 계정+제목). 수명·올린 시간은 초안 상태의 `life`·`slot`, 형식·발행일은 파일 이름에서 옵니다. 오래된 글일수록 여러 기간에 잡혀 합이 커지는데, 정보형이 쌓이는 효과를 보려는 것이라 그대로 둡니다.
+- `save_draft`는 계정 계획과 맞으면 `checkAgainstPlan`이 돌려준 계획 항목의 `life`와 올릴 시간(`slot`, `publishSchedule`)을 초안 상태에 남깁니다. 1.4.0 전 초안은 '모름'입니다.
+- `get_writing_rules(planning)`은 기록이 있으면 끝에 `performancePlanningNote`(계정마다 글 5편 이상일 때, 2편 이상인 수명·분야 묶음의 글당 조회수)를 붙여 글감 순위에 쓰게 합니다.
+
 ### 초안 상태 `data/draft-status.json`
 
 초안 파일(.md)은 Claude가 `update_draft`로 통째로 고쳐 쓰므로 상태를 파일 안에 두지 않고 따로 둡니다. `{ "drafts": { "<초안 파일 이름>": { status, url?, at?, answers?, account?, topic? } } }`.
@@ -315,7 +336,7 @@ toolhub 전체가 하나의 버전(`1.0.0` 형식)을 씁니다. 올릴 때는 �
 
 **일정**: `list_tasks`, `add_task`(자연어 `text` 또는 필드 지정), `update_task`, `complete_task`, `delete_task`, `add_project`
 
-**블로그**: `get_live_keywords`, `get_daily_keywords`, `analyze_keyword`, `analyze_keywords`(목록·캡처 묶음 분석), `discover_keywords`(주제로 키워드 찾기), `research_keyword`, `search_places`, `get_shopping_trend`, `get_writing_rules`, `get_writing_brief`, `assign_account_keywords`, `list_accounts`(등록된 계정), `save_draft`, `list_drafts`, `read_draft`, `update_draft`, `get_version`(버전·최신 여부)
+**블로그**: `get_live_keywords`, `get_daily_keywords`, `analyze_keyword`, `analyze_keywords`(목록·캡처 묶음 분석), `discover_keywords`(주제로 키워드 찾기), `research_keyword`, `search_places`, `get_shopping_trend`, `get_writing_rules`, `get_writing_brief`, `assign_account_keywords`, `get_season_keywords`(시즌 달력), `record_post_stats`·`get_post_performance`(글별 성과), `list_accounts`(등록된 계정), `save_draft`, `list_drafts`, `read_draft`, `update_draft`, `get_version`(버전·최신 여부)
 
 **인스타**: `get_insta_rules`(task: reel·caption·carousel·story·comment·repurpose, 내 계정 정보 포함), `check_reel_script`(훅 후보·대본 점검), `check_caption` — `insta-tools.ts`. 게시·댓글·DM은 사람이 직접 합니다 (자동화는 약관 위반이라 만들지 않음).
 
