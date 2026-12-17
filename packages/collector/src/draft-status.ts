@@ -64,30 +64,44 @@ export function draftEditBlocked(file: string, entry: DraftStatusEntry | undefin
 }
 
 /**
- * 초안 목록 순서: 발행됨 → 초안, 같은 상태끼리는 발행일 늦은 순, 같은 발행일에서는 홈판형 먼저(그날 아침 먼저 올리는 글), 그다음 최근 수정 순
+ * 초안 목록 순서: 발행됨 → 초안, 같은 상태끼리는 발행일 늦은 순, 같은 발행일에서는 **올릴 시간 순**(계정 계획 표의 9·12·15·18·21시,
+ * slots: 초안 파일 → "HH:MM", account-plan.ts draftSlots), 계획에 없는 초안은 그 뒤에 작성한 순(먼저 쓴 글이 위).
+ * 예전에는 홈판형 먼저 → 최근 수정 순이라 9시용으로 먼저 쓴 글이 맨 아래로 가서 표와 순서가 어긋났다 (2026-12-17 1.3.1).
+ * 작성 시각은 파일을 만든 시각(createdAt)이고, 없으면 마지막 수정 시각으로 대신한다
  */
-export function sortDrafts<T extends { file: string; updatedAt: string; date?: string | null; format?: string | null }>(rows: T[], statuses: DraftStatusMap): T[] {
+export function sortDrafts<T extends { file: string; updatedAt: string; createdAt?: string; date?: string | null }>(
+  rows: T[],
+  statuses: DraftStatusMap,
+  slots: ReadonlyMap<string, string> = new Map(),
+): T[] {
   const rank = (row: T) => (effectiveStatus(statuses[row.file]) === "published" ? 0 : 1);
-  const home = (row: T) => (row.format === "home" ? 0 : 1);
+  const slot = (row: T) => slots.get(row.file) ?? "99:99";
+  const written = (row: T) => row.createdAt ?? row.updatedAt;
   return [...rows].sort(
-    (a, b) => rank(a) - rank(b) || (b.date ?? "").localeCompare(a.date ?? "") || home(a) - home(b) || b.updatedAt.localeCompare(a.updatedAt),
+    (a, b) =>
+      rank(a) - rank(b) ||
+      (b.date ?? "").localeCompare(a.date ?? "") ||
+      slot(a).localeCompare(slot(b)) ||
+      written(a).localeCompare(written(b)) ||
+      a.file.localeCompare(b.file),
   );
 }
 
 /**
- * 확장 "초안" 메뉴의 목록: 그날 올릴 네이버 초안 (발행됨 제외), 목록과 같은 순서 (홈판형 먼저).
+ * 확장 "초안" 메뉴의 목록: 그날 올릴 네이버 초안 (발행됨 제외), 목록과 같은 순서 (올릴 시간 순).
  * account를 주면 그 계정 초안만 (계정 id, "none"이면 계정을 정하지 않은 초안)
  */
-export function naverDraftsFor<T extends { file: string; updatedAt: string; date: string | null; platform: string | null; format?: string | null }>(
+export function naverDraftsFor<T extends { file: string; updatedAt: string; createdAt?: string; date: string | null; platform: string | null; format?: string | null }>(
   rows: T[],
   statuses: DraftStatusMap,
   date: string,
   account: string | null = null,
+  slots: ReadonlyMap<string, string> = new Map(),
 ): T[] {
   const picked = rows.filter(
     (row) => row.platform === "naver" && row.date === date && effectiveStatus(statuses[row.file]) === "draft" && matchesAccount(statuses[row.file], account),
   );
-  return sortDrafts(picked, statuses);
+  return sortDrafts(picked, statuses, slots);
 }
 
 /** 계정 거르기: null이면 모두, "none"이면 계정을 정하지 않은 초안, 그 밖에는 그 계정 id */

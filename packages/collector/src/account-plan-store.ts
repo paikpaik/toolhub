@@ -19,6 +19,11 @@ export async function readAccountPlan(dataDir: string, day: string): Promise<Acc
   return (await readAll(dataDir))[day] ?? null;
 }
 
+/** 남아 있는 계획 전부 (최근 14일). 초안 목록의 올릴 시간 순서(draftSlots)에 쓴다 */
+export async function readAccountPlans(dataDir: string): Promise<AccountPlan[]> {
+  return Object.values(await readAll(dataDir));
+}
+
 /** 같은 프로세스 안에서 동시에 저장해도 빠지지 않게 차례로 쓴다 */
 let queue: Promise<unknown> = Promise.resolve();
 

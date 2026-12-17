@@ -18,12 +18,14 @@ export interface DraftSummary {
   /** 네이버 글 형식. 네이버가 아니면 null */
   format: NaverFormat | null;
   updatedAt: string;
+  /** 파일을 만든 시각 = 작성 시각 (update_draft는 같은 파일에 덮어써서 바뀌지 않음). 목록의 작성 순 정렬에 쓴다 */
+  createdAt: string;
 }
 
 const FILE_NAME = /^(\d{4}-\d{2}-\d{2})-(.+?)-(tistory|blogger|naver)(-home)?(?:-\d+)?\.md$/;
 
 /** 파일 이름에서 발행일·키워드·플랫폼·형식 */
-export function draftNameInfo(file: string): Omit<DraftSummary, "file" | "updatedAt"> {
+export function draftNameInfo(file: string): Omit<DraftSummary, "file" | "updatedAt" | "createdAt"> {
   const match = FILE_NAME.exec(file);
   const name = match?.[3];
   const platform = isPlatform(name) ? name : null;
@@ -63,11 +65,12 @@ export function publishDateProblem(date: string, today: string) {
 export async function listDrafts(dir: string): Promise<DraftSummary[]> {
   const files = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith(".md"));
   const drafts = await Promise.all(
-    files.map(async (file) => ({
-      file,
-      ...draftNameInfo(file),
-      updatedAt: (await stat(path.join(dir, file))).mtime.toISOString(),
-    })),
+    files.map(async (file) => {
+      const info = await stat(path.join(dir, file));
+      // 만든 시각을 주지 않는 파일 시스템은 0(1970년)을 주므로 마지막 수정 시각으로 대신한다
+      const created = info.birthtimeMs > 0 ? info.birthtime : info.mtime;
+      return { file, ...draftNameInfo(file), updatedAt: info.mtime.toISOString(), createdAt: created.toISOString() };
+    }),
   );
   return drafts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }

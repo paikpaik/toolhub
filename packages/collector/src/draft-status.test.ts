@@ -30,7 +30,7 @@ describe("초안 상태", () => {
     assert.match(draftEditBlocked("a.md", { status: "published" }) ?? "", /발행됨 초안은 고치지 않습니다/);
   });
 
-  it("목록은 발행됨 → 초안, 같은 상태끼리는 최근 수정 순", () => {
+  it("목록은 발행됨 → 초안, 같은 상태끼리는 작성 순", () => {
     const rows = [
       { file: "a.md", updatedAt: "2026-11-05T00:00:00Z" },
       { file: "b.md", updatedAt: "2026-11-03T00:00:00Z" },
@@ -38,10 +38,10 @@ describe("초안 상태", () => {
       { file: "d.md", updatedAt: "2026-11-01T00:00:00Z" },
     ];
     const statuses = { "b.md": { status: "published" as const }, "d.md": { status: "scheduled" as never } };
-    assert.deepEqual(sortDrafts(rows, statuses).map((r) => r.file), ["b.md", "d.md", "a.md", "c.md"]);
+    assert.deepEqual(sortDrafts(rows, statuses).map((r) => r.file), ["d.md", "b.md", "c.md", "a.md"]);
   });
 
-  it("확장 초안 메뉴: 그날 네이버 초안만, 발행됨 빼고, 홈판형 먼저", () => {
+  it("확장 초안 메뉴: 그날 네이버 초안만, 발행됨 빼고, 올릴 시간 순", () => {
     const row = (file: string, date: string, platform: string, format: string | null) => ({ file, date, platform, format, updatedAt: "2026-11-17T00:00:00Z" });
     const rows = [
       row("검색.md", "2026-11-17", "naver", "search"),
@@ -50,8 +50,8 @@ describe("초안 상태", () => {
       row("내일.md", "2026-11-18", "naver", "home"),
       row("티스토리.md", "2026-11-17", "tistory", null),
     ];
-    const picked = naverDraftsFor(rows, { "발행.md": { status: "published" } }, "2026-11-17");
-    assert.deepEqual(picked.map((r) => r.file), ["홈판.md", "검색.md"]);
+    const picked = naverDraftsFor(rows, { "발행.md": { status: "published" } }, "2026-11-17", null, new Map([["검색.md", "09:00"], ["홈판.md", "12:00"]]));
+    assert.deepEqual(picked.map((r) => r.file), ["검색.md", "홈판.md"]);
   });
 
   it("계정으로 거르기: 모두, 그 계정, 계정 없음", () => {
@@ -76,13 +76,23 @@ describe("초안 상태", () => {
     assert.deepEqual(sanitizeStatusEntry({ status: "draft", account: "../x", topic: "없는분야" }), { status: "draft" });
   });
 
-  it("같은 상태에서는 발행일 늦은 순, 같은 날이면 홈판형 먼저", () => {
+  it("같은 상태에서는 발행일 늦은 순, 같은 날이면 올릴 시간 순 → 계획에 없으면 뒤에 작성 순(고쳐도 그대로)", () => {
     const rows = [
-      { file: "검색.md", date: "2026-11-19", format: "search", updatedAt: "2026-11-17T09:00:00Z" },
-      { file: "오늘.md", date: "2026-11-17", format: "search", updatedAt: "2026-11-17T10:00:00Z" },
-      { file: "홈판.md", date: "2026-11-19", format: "home", updatedAt: "2026-11-17T08:00:00Z" },
+      { file: "21시.md", date: "2026-11-19", updatedAt: "2026-11-17T07:00:00Z", createdAt: "2026-11-17T07:00:00Z" },
+      { file: "오늘.md", date: "2026-11-17", updatedAt: "2026-11-17T10:00:00Z" },
+      { file: "계획밖-나중.md", date: "2026-11-19", updatedAt: "2026-11-17T08:00:00Z", createdAt: "2026-11-17T06:30:00Z" },
+      // 먼저 쓰고 나중에 고친 글: 마지막 수정이 늦어도 작성 순으로
+      { file: "계획밖-먼저.md", date: "2026-11-19", updatedAt: "2026-11-17T11:00:00Z", createdAt: "2026-11-17T06:00:00Z" },
+      { file: "09시.md", date: "2026-11-19", updatedAt: "2026-11-17T09:00:00Z", createdAt: "2026-11-17T09:00:00Z" },
     ];
-    assert.deepEqual(sortDrafts(rows, {}).map((r) => r.file), ["홈판.md", "검색.md", "오늘.md"]);
+    const slots = new Map([
+      ["09시.md", "09:00"],
+      ["21시.md", "21:00"],
+    ]);
+    assert.deepEqual(
+      sortDrafts(rows, {}, slots).map((r) => r.file),
+      ["09시.md", "21시.md", "계획밖-먼저.md", "계획밖-나중.md", "오늘.md"],
+    );
   });
 
   it("글 주소는 http(s)만, 앞뒤 공백·꺾쇠는 걷는다", () => {

@@ -1,4 +1,4 @@
-import { buildImagePrompt, IMAGE_PROMPT_STYLES, listDrafts, parseDraft, PLATFORM_LABELS, readDraftFile, readDraftStatuses, readAccounts, adjacentDrafts, sortDrafts, type ImagePromptStyle } from "@toolhub/collector";
+import { buildImagePrompt, IMAGE_PROMPT_STYLES, listDrafts, parseDraft, PLATFORM_LABELS, readDraftFile, readDraftStatuses, readAccounts, adjacentDrafts, sortDrafts, draftSlots, readAccountPlans, type ImagePromptStyle } from "@toolhub/collector";
 import { isOpen, readStore } from "@toolhub/tasks";
 import Link from "next/link";
 import { DATA_DIR, DRAFTS_DIR } from "../../../../lib/data";
@@ -56,8 +56,8 @@ export default async function DraftViewPage({ searchParams }: { searchParams: Pr
   const publishTask = (await readStore(DATA_DIR)).tasks.find((t) => t.link === draftHref && isOpen(t));
   const [statuses, accounts] = await Promise.all([readDraftStatuses(DATA_DIR), readAccounts(DATA_DIR)]);
   const status = statuses[file];
-  // 초안 목록과 같은 순서(발행됨 → 초안, 최근 수정 순)에서 앞뒤의 "초안" 상태 글. 발행됨은 건너뛴다
-  const near = adjacentDrafts(sortDrafts(allDrafts, statuses).map((d) => d.file), file, statuses);
+  // 초안 목록과 같은 순서(발행됨 → 초안, 발행일, 올릴 시간 순)에서 앞뒤의 "초안" 상태 글. 발행됨은 건너뛴다
+  const near = adjacentDrafts(sortDrafts(allDrafts, statuses, draftSlots(await readAccountPlans(DATA_DIR))).map((d) => d.file), file, statuses);
   const keywordOf = (f: string | null) => allDrafts.find((d) => d.file === f)?.keyword ?? "";
 
   return (

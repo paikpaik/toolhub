@@ -7,11 +7,13 @@ import {
   accountQuotas,
   assignAccountKeywords,
   checkAgainstPlan,
+  draftSlots,
   emptyPlan,
   formatPlan,
   issueCap,
   planShortfalls,
   publishSchedule,
+  type AccountPlan,
   type PlanItem,
   type PlanKeyword,
 } from "./account-plan.ts";
@@ -118,6 +120,34 @@ describe("계정별 글감 나누기", () => {
     assert.deepEqual(
       leftover.map((l) => l.reason),
       ["같은 사건(하정우 결혼식)이 이미 계획에 있음: 하정우 결혼식 하객룩", "같은 사건(하정우  결혼식)이 이미 계획에 있음: 하정우 결혼식 하객룩"],
+    );
+  });
+
+  it("저장한 초안 → 올릴 시간: 계획 표와 같은 순서, 계획에 없거나 시간 없는 글은 빠진다", () => {
+    const day = "2026-11-17";
+    const plan: AccountPlan = {
+      ...emptyPlan(accounts, day, 15),
+      items: [
+        { ...kw("상시글", "맛집"), life: "steady", account: "acc-c" },
+        { ...kw("이슈글", "맛집"), life: "issue", account: "acc-c" },
+        { ...kw("행사전", "국내여행", "home", "2026-11-19"), account: "acc-c" },
+        { ...kw("다른계정", "비즈니스·경제"), life: "season", account: "acc-b" },
+      ],
+      saved: [
+        { account: "acc-c", file: "상시.md", keyword: "상시 글" },
+        { account: "acc-c", file: "이슈.md", keyword: "이슈글" },
+        { account: "acc-c", file: "행사.md", keyword: "행사전" },
+        { account: "acc-b", file: "다른.md", keyword: "다른계정" },
+        { account: "acc-b", file: "계획밖.md", keyword: null },
+      ],
+    };
+    assert.deepEqual(
+      [...draftSlots([plan]).entries()],
+      [
+        ["상시.md", "12:00"],
+        ["이슈.md", "09:00"],
+        ["다른.md", "09:00"],
+      ],
     );
   });
 

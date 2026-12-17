@@ -153,6 +153,25 @@ export function publishSchedule(items: PlanItem[], day: string) {
   ];
 }
 
+/**
+ * 계획들에서 저장한 초안 파일 → 올릴 시간 (계획 표와 같은 publishSchedule 순서). 초안 목록·확장이 이 순서로 보여 준다.
+ * 계획에 없는 키워드로 저장했거나(saved.keyword null) 행사 전 홈판형처럼 시간이 없는 글은 넣지 않는다
+ */
+export function draftSlots(plans: AccountPlan[]): Map<string, string> {
+  const slots = new Map<string, string>();
+  for (const plan of plans) {
+    for (const saved of plan.saved) {
+      if (!saved.keyword) continue;
+      const key = normalizeKeyword(saved.keyword);
+      const item = plan.items.find((i) => normalizeKeyword(i.keyword) === key);
+      if (!item) continue;
+      const slot = publishSchedule(plan.items.filter((i) => i.account === item.account), plan.day).find((s) => s.item === item)?.slot;
+      if (slot) slots.set(saved.file, slot);
+    }
+  }
+  return slots;
+}
+
 /** assign_account_keywords 결과 글 */
 export function formatPlan(accounts: BlogAccount[], plan: AccountPlan, leftover: Leftover[]) {
   const formatLabel = (f: NaverFormat) => (f === "home" ? "홈판형" : "검색형");
